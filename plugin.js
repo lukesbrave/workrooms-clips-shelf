@@ -21,6 +21,11 @@ export const STATUS = {
   published: { label: "Published", bg: "#0E7A45" },
 };
 const ORDER = ["draft", "scheduled", "published"];
+// Clip tags drawn like the Workshop board's chips (.wb-chip): small rounded tag, soft tint, text in the tint's colour.
+// Scheduled = the board's Publish blue, Published = its Learn teal (where published work goes), Draft = plain.
+export const TAG = { draft: null, scheduled: "#3D8BFF", published: "#2EC4B6" };
+const BOARD_FONT = '"BB Geist","Inter Variable",system-ui,sans-serif';
+const PREVIEW_MAX = 16 * 1024 * 1024;
 const PLAT = { instagram: "IG", facebook: "FB", youtube: "YT", tiktok: "TT", linkedin: "LI" };
 const BRANDS = [["all", "All"], ["bravebrand", "BraveBrand"], ["paul-counsel", "Paul Counsel"]];
 
@@ -117,7 +122,7 @@ function when(c) {
   const d = new Date(t);
   const day = d.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
   if (c.status === "scheduled") return `${d.toLocaleDateString(undefined, { weekday: "short" })} ${day}, ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
-  return c.status === "draft" ? `Draft · ${day}` : day;
+  return c.status === "draft" ? `Made ${day}` : day;
 }
 
 export function apply(ctx) {
@@ -203,6 +208,47 @@ export function apply(ctx) {
       src && !bad ? h("img", { src, alt: alt || "", loading: "lazy", onError: () => setBad(true), style: { width: "100%", height: "100%", objectFit: "cover", display: "block" } }) : null);
   }
 
+  const tag = (text, color, extra) => h("span", { style: {
+    display: "inline-flex", alignItems: "center", gap: 5, borderRadius: 6, padding: "2px 7px", fontSize: 11.5, lineHeight: 1.35,
+    fontFamily: BOARD_FONT, whiteSpace: "nowrap",
+    background: color ? `color-mix(in srgb, ${color} 22%, transparent)` : "color-mix(in srgb, currentColor 7%, transparent)",
+    color: color ? `color-mix(in srgb, ${color} 70%, var(--text-standard, currentColor))` : "var(--text-subtle, #888)", ...extra } }, text);
+
+  /** The clip's frame: its picture with a play button; pressing it loads the small preview and plays it in place.
+   * Workrooms plays video only from local (blob) addresses, so the file comes in through the host first. */
+  function Player({ c }) {
+    const [state, setState] = useState("idle"); // idle | loading | playing | failed
+    const [src, setSrc] = useState(null);
+    useEffect(() => () => { if (src) URL.revokeObjectURL(src); }, [src]);
+    const canPlay = !!(c.preview && ctx.host && typeof ctx.host.requestBytes === "function");
+    const play = async () => {
+      if (!canPlay) { const l = (c.platforms || []).find((p) => p.url); if (l) window.open(l.url, "_blank", "noreferrer"); return; }
+      setState("loading");
+      try {
+        const r = await ctx.host.requestBytes({ url: c.preview, maxBytes: PREVIEW_MAX, timeoutMs: 30000 });
+        if (r.status !== 200) throw new Error("HTTP " + r.status);
+        setSrc(URL.createObjectURL(new Blob([r.body], { type: "video/mp4" })));
+        setState("playing");
+      } catch (e) {
+        console.warn("Clips shelf preview", e);
+        setState("failed");
+      }
+    };
+    const box = { position: "relative", width: "100%", aspectRatio: "9 / 16", borderRadius: 10, overflow: "hidden", background: "#000" };
+    if (state === "playing" && src)
+      return h("div", { style: box }, h("video", { src, controls: true, autoPlay: true, playsInline: true, style: { width: "100%", height: "100%", objectFit: "contain", display: "block" } }));
+    const label = state === "loading" ? "Loading…" : state === "failed" ? "Couldn't load, try again" : canPlay ? "Play" : (c.platforms || []).some((p) => p.url) ? "Watch on the platform" : "";
+    return h("div", { style: box },
+      h(Thumb, { src: c.thumb, ratio: "9 / 16", alt: c.title }),
+      label ? h("button", { type: "button", onClick: play, disabled: state === "loading", "aria-label": `${label}: ${c.title}`, title: label,
+        style: { position: "absolute", inset: 0, border: "none", background: "transparent", cursor: "pointer", display: "grid", placeItems: "center", padding: 0 } },
+        h("span", { style: { width: 46, height: 46, borderRadius: "50%", background: "rgba(0,0,0,.55)", display: "grid", placeItems: "center", boxShadow: "0 2px 10px rgba(0,0,0,.35)" } },
+          state === "loading"
+            ? h("span", { style: { color: "#fff", fontSize: 11 } }, "…")
+            : h("svg", { width: 18, height: 18, viewBox: "0 0 24 24", "aria-hidden": true }, h("path", { d: canPlay ? "M8 5v14l11-7z" : "M14 3h7v7M10 14 21 3M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5", fill: canPlay ? "#fff" : "none", stroke: canPlay ? "none" : "#fff", strokeWidth: 2 }))),
+        state === "failed" ? h("span", { style: { position: "absolute", bottom: 8, left: 8, right: 8, fontSize: 11, color: "#fff", background: "rgba(0,0,0,.6)", borderRadius: 6, padding: "3px 6px" } }, label) : null) : null);
+  }
+
   function Counts({ counts }) {
     return h("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" } },
       ORDER.filter((s) => counts[s]).map((s) => pill(`${counts[s]} ${STATUS[s].label.toLowerCase()}`, STATUS[s].bg, { key: s })));
@@ -225,18 +271,19 @@ export function apply(ctx) {
     const [menu, setMenu] = useState(false);
     const plats = [];
     for (const p of c.platforms || []) if (!plats.some((x) => x.p === p.p && x.url === p.url)) plats.push(p);
-    return h("div", { className: "ui-card", style: { padding: 8, display: "flex", flexDirection: "column", gap: 6, border: "1px solid var(--border, rgba(127,127,127,.25))", borderRadius: 14, position: "relative" } },
-      h("div", { style: { position: "relative" } },
-        h(Thumb, { src: c.thumb, ratio: "9 / 16", alt: c.title }),
-        h("div", { style: { position: "absolute", top: 6, left: 6 } }, pill(STATUS[c.status] ? STATUS[c.status].label : c.status, (STATUS[c.status] || STATUS.draft).bg))),
-      h("div", { style: { fontWeight: 600, fontSize: 13, lineHeight: 1.3 }, title: c.title }, c.title),
-      h("div", { style: { fontSize: 12, ...muted } }, when(c)),
+    const chipLink = { textDecoration: "none", color: "inherit" };
+    return h("div", { className: "ui-card", style: { padding: 8, display: "flex", flexDirection: "column", gap: 7, border: "1px solid var(--border, rgba(127,127,127,.25))", borderRadius: 14, position: "relative", fontFamily: BOARD_FONT } },
+      h(Player, { c }),
       h("div", { style: { display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center" } },
+        tag(STATUS[c.status] ? STATUS[c.status].label : c.status, TAG[c.status]),
         plats.map((p, i) => p.url
-          ? h("a", { key: i, href: p.url, target: "_blank", rel: "noreferrer", title: `Open on ${p.p}`, style: { fontSize: 11, fontWeight: 600, textDecoration: "none", border: "1px solid var(--border, rgba(127,127,127,.35))", borderRadius: 6, padding: "1px 6px", color: "inherit" } }, PLAT[p.p] || p.p)
-          : h("span", { key: i, title: `${p.p}: ${p.status}`, style: { fontSize: 11, border: "1px dashed var(--border, rgba(127,127,127,.35))", borderRadius: 6, padding: "1px 6px", ...muted } }, PLAT[p.p] || p.p)),
+          ? h("a", { key: i, href: p.url, target: "_blank", rel: "noreferrer", title: `Open on ${p.p}`, style: chipLink }, tag(PLAT[p.p] || p.p, null, { color: "var(--text-standard, inherit)" }))
+          : h("span", { key: i, title: `${p.p}: ${p.status}` }, tag(PLAT[p.p] || p.p, null, { opacity: 0.6 })))),
+      h("div", { style: { fontWeight: 500, fontSize: 13.5, lineHeight: 1.35 }, title: c.title }, c.title),
+      h("div", { style: { display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, color: "var(--text-subtle, #888)" } },
+        h("span", null, when(c)),
         h("span", { style: { flex: 1 } }),
-        h("button", { type: "button", onClick: () => setMenu(!menu), "aria-expanded": menu, title: "Move to another folder", style: { border: "none", background: "transparent", cursor: "pointer", fontSize: 12, ...muted } }, "Move")),
+        h("button", { type: "button", onClick: () => setMenu(!menu), "aria-expanded": menu, title: "Move to another folder", style: { border: "none", background: "transparent", cursor: "pointer", fontSize: 11.5, padding: 0, color: "inherit" } }, "Move")),
       c.moved ? h("div", { style: { fontSize: 11, ...muted } }, "Moved here by hand") : null,
       menu ? h(MoveMenu, { c, folders, close: () => setMenu(false), onMove }) : null);
   }

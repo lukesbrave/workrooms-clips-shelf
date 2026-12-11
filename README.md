@@ -5,6 +5,8 @@ Published), the platforms it went to (links to the live post) and when; each fol
 DM keyword (orange when live) and its clip counts. Install from GitHub in Workrooms (Settings → Plugins →
 Manage plugins → Add) and open **Clips** in the sidebar.
 
+- Each clip card: the frame with a play button (plays a small preview right there), then its tags in the Workshop
+  board's style (status, IG / FB / YT linking to the live post), title, date.
 - Filters: brand (All, BraveBrand, Paul Counsel), status, and a search over clip and video titles.
 - Folders with clips still to go out come first, then by newest clip.
 - **Move** on a clip files it in another folder or a new one (kept for every device; "Back to where it was
@@ -20,6 +22,9 @@ Manage plugins → Add) and open **Clips** in the sidebar.
   The Instagram, Facebook and YouTube copies of one video are one clip.
 - A Social studio post not yet in the library is filed by "(KEYWORD)" in its title, then by a folders.json rule,
   else under "No long video yet".
+- A small preview (360 px, under 15 MB) of every clip is made once and kept on media.bravebrand.com; the plugin
+  loads it through the host (`requestBytes`, network origin media.bravebrand.com) because Workrooms only plays
+  video from local blob addresses.
 - Thumbnails that would expire (Instagram, Facebook) are copied once to media.bravebrand.com.
 
 The feed lands in the Canvas of the "Clips shelf data" channel (3461aafc…). This plugin copies it there itself when
