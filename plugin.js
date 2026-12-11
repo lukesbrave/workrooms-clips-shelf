@@ -274,8 +274,9 @@ export function apply(ctx) {
     const chipLink = { textDecoration: "none", color: "inherit" };
     return h("div", { className: "ui-card", style: { padding: 8, display: "flex", flexDirection: "column", gap: 7, border: "1px solid var(--border, rgba(127,127,127,.25))", borderRadius: 14, position: "relative", fontFamily: BOARD_FONT } },
       h(Player, { c }),
-      h("div", { style: { display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center" } },
-        tag(STATUS[c.status] ? STATUS[c.status].label : c.status, TAG[c.status]),
+      // Status on its own line, the platforms on the line under it.
+      h("div", { style: { display: "flex" } }, tag(STATUS[c.status] ? STATUS[c.status].label : c.status, TAG[c.status])),
+      h("div", { style: { display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center", marginTop: -2 } },
         plats.map((p, i) => p.url
           ? h("a", { key: i, href: p.url, target: "_blank", rel: "noreferrer", title: `Open on ${p.p}`, style: chipLink }, tag(PLAT[p.p] || p.p, null, { color: "var(--text-standard, inherit)" }))
           : h("span", { key: i, title: `${p.p}: ${p.status}` }, tag(PLAT[p.p] || p.p, null, { opacity: 0.6 })))),
