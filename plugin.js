@@ -26,6 +26,7 @@ const ORDER = ["draft", "scheduled", "published"];
 export const TAG = { draft: null, scheduled: "#3D8BFF", published: "#2EC4B6" };
 const BOARD_FONT = '"BB Geist","Inter Variable",system-ui,sans-serif';
 const PREVIEW_MAX = 16 * 1024 * 1024;
+const MAX_COLS = 8;
 const PLAT = { instagram: "IG", facebook: "FB", youtube: "YT", tiktok: "TT", linkedin: "LI" };
 const BRANDS = [["all", "All"], ["bravebrand", "BraveBrand"], ["paul-counsel", "Paul Counsel"]];
 
@@ -367,19 +368,28 @@ export function apply(ctx) {
     const [status, setStatus] = useState("all");
     const [q, setQ] = useState("");
     const [open, setOpen] = useState(null);
-    // Zoom and grid/list are kept per device (a big screen wants bigger cards than a laptop).
+    // Zoom = how many columns (text never scales): + fewer, bigger tiles, down to 1; − more, up to MAX_COLS.
+    // Kept per device with grid/list (a big screen wants more columns than a laptop).
     const saved = (k, d) => { try { const v = JSON.parse(localStorage.getItem("bravebrand.clips-shelf." + k)); return v == null ? d : v; } catch { return d; } };
-    const [zoom, setZoomRaw] = useState(() => saved("zoom", 1));
+    const [cols, setColsRaw] = useState(() => { const v = saved("cols", 4); return Number.isInteger(v) && v >= 1 && v <= MAX_COLS ? v : 4; });
     const [view, setViewRaw] = useState(() => saved("view", "grid"));
-    const setZoom = (z) => { const v = Math.round(Math.min(2, Math.max(0.6, z)) * 10) / 10; setZoomRaw(v); try { localStorage.setItem("bravebrand.clips-shelf.zoom", JSON.stringify(v)); } catch {} };
+    const setCols = (n) => { const v = Math.min(MAX_COLS, Math.max(1, n)); setColsRaw(v); try { localStorage.setItem("bravebrand.clips-shelf.cols", JSON.stringify(v)); } catch {} };
     const setView = (v) => { setViewRaw(v); try { localStorage.setItem("bravebrand.clips-shelf.view", JSON.stringify(v)); } catch {} };
-    const zoomRef = useRef(zoom); zoomRef.current = zoom;
+    const colsRef = useRef(cols); colsRef.current = cols;
     const pageRef = useRef(null);
-    // Pinch or ⌘-scroll over the page zooms it, like the Workshop board.
+    // Pinch or ⌘-scroll over the page changes the columns, one step per firm gesture.
     useEffect(() => {
       const el = pageRef.current;
       if (!el) return undefined;
-      const onWheel = (e) => { if (!(e.metaKey || e.ctrlKey)) return; e.preventDefault(); setZoom(zoomRef.current * (e.deltaY < 0 ? 1.06 : 1 / 1.06)); };
+      let acc = 0;
+      const onWheel = (e) => {
+        if (!(e.metaKey || e.ctrlKey)) return;
+        e.preventDefault();
+        acc += e.deltaY;
+        if (Math.abs(acc) < 60) return;
+        setCols(colsRef.current + (acc < 0 ? -1 : 1));
+        acc = 0;
+      };
       el.addEventListener("wheel", onWheel, { passive: false });
       return () => el.removeEventListener("wheel", onWheel);
     }, []);
@@ -414,9 +424,10 @@ export function apply(ctx) {
       h("input", { value: q, onChange: (e) => setQ(e.target.value), placeholder: "Search clips or videos", "aria-label": "Search", style: { minWidth: 220, padding: "8px 12px", fontSize: 14, borderRadius: 10, fontFamily: BOARD_FONT } }),
       tabs([["grid", "▦ Grid"], ["list", "☰ List"]], view, setView),
       h("div", { style: { display: "inline-flex", alignItems: "center", gap: 2, padding: 3, borderRadius: 12, background: "color-mix(in srgb, currentColor 7%, transparent)" } },
-        h("button", { type: "button", onClick: () => setZoom(zoom - 0.1), title: "Smaller", "aria-label": "Zoom out", style: zbtn }, "−"),
-        h("button", { type: "button", onClick: () => setZoom(1), title: "Reset zoom", style: { ...zbtn, width: "auto", padding: "0 6px", fontSize: 12.5, color: "var(--text-subtle, #888)" } }, `${Math.round(zoom * 100)}%`),
-        h("button", { type: "button", onClick: () => setZoom(zoom + 0.1), title: "Bigger", "aria-label": "Zoom in", style: zbtn }, "+")));
+        h("button", { type: "button", onClick: () => setCols(cols + 1), disabled: cols >= MAX_COLS, title: "Zoom out: more columns", "aria-label": "Zoom out", style: zbtn }, "−"),
+        h("span", { style: { padding: "0 6px", fontSize: 12.5, color: "var(--text-subtle, #888)", minWidth: 62, textAlign: "center" } }, `${cols} column${cols === 1 ? "" : "s"}`),
+        h("button", { type: "button", onClick: () => setCols(cols - 1), disabled: cols <= 1, title: "Zoom in: fewer, bigger tiles", "aria-label": "Zoom in", style: zbtn }, "+")));
+    const cgrid = (n, gap) => ({ display: "grid", gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))`, gap });
     const grid = (min) => ({ display: "grid", gridTemplateColumns: `repeat(auto-fill, minmax(${min}px, 1fr))`, gap: 12 });
 
     let main;
@@ -433,17 +444,17 @@ export function apply(ctx) {
             h(Counts, { counts: cur.shownCounts }))),
         cur.shown.length ? (view === "list"
             ? h("div", { style: { display: "grid", gap: 8 } }, cur.shown.map((c) => h(ClipRow, { key: c.id, c })))
-            : h("div", { style: grid(150) }, cur.shown.map((c) => h(ClipCard, { key: c.id, c, folders: all, onMove }))))
+            : h("div", { style: cgrid(Math.min(MAX_COLS * 2, cols * 2), 12) }, cur.shown.map((c) => h(ClipCard, { key: c.id, c, folders: all, onMove }))))
           : h("p", { style: muted }, "No clips here match the filters."));
     } else {
       main = visible.length ? (view === "list"
           ? h("div", { style: { display: "grid", gap: 6 } }, visible.map((f) => h(FolderRow, { key: f.id, f, open: () => setOpen(f.id) })))
-          : h("div", { style: { ...grid(300), columnGap: 28, rowGap: 34 } }, visible.map((f) => h(FolderCard, { key: f.id, f, open: () => setOpen(f.id) }))))
+          : h("div", { style: { ...cgrid(cols, 28), rowGap: 34 } }, visible.map((f) => h(FolderCard, { key: f.id, f, open: () => setOpen(f.id) }))))
         : h("p", { style: muted }, "No clips match the filters.");
     }
     const updated = feed && feed.at ? `Updated ${new Date(feed.at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "";
     return h("div", { ref: pageRef, style: { height: "100%", overflow: "auto", boxSizing: "border-box", fontFamily: BOARD_FONT } },
-     h("div", { style: { zoom, padding: "14px clamp(16px, 2.4vw, 40px) 48px", boxSizing: "border-box" } },
+     h("div", { style: { padding: "14px clamp(16px, 2.4vw, 40px) 48px", boxSizing: "border-box" } },
       cur ? h("div", { style: { display: "flex", alignItems: "baseline", gap: 12, marginBottom: 16 } },
           h("button", { type: "button", onClick: () => setOpen(null), style: { border: "none", background: "transparent", cursor: "pointer", fontSize: 15, padding: 0, color: "inherit", fontFamily: "inherit" } }, "← All videos"),
           h("span", { style: { fontSize: 13, ...muted } }, updated))
