@@ -1,0 +1,17 @@
+{
+  "id": "bravebrand.clips-shelf",
+  "name": "Clips shelf",
+  "apiVersion": 1,
+  "description": "Every clip BraveBrand has made, in a folder per long video, tagged Draft, Scheduled or Published, with the folder's DM keyword.",
+  "discovery": { "category": "content", "tags": ["content", "video", "clips"] },
+  "host": {
+    "commands": [
+      {
+        "id": "feed",
+        "program": "/bin/cat",
+        "args": ["/Users/Shared/BraveBrand/Agents/Simon/content-workshop/.cache/clips-feed.json"],
+        "maxOutputBytes": 1048576
+      }
+    ]
+  }
+}
