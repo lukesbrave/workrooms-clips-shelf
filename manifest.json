@@ -8,7 +8,7 @@
     "commands": [
       {
         "id": "feed",
-        "program": "/bin/cat",
+        "program": "cat",
         "args": ["/Users/Shared/BraveBrand/Agents/Simon/content-workshop/.cache/clips-feed.json"],
         "maxOutputBytes": 1048576
       }
