@@ -254,18 +254,40 @@ export function apply(ctx) {
       ORDER.filter((s) => counts[s]).map((s) => pill(`${counts[s]} ${STATUS[s].label.toLowerCase()}`, STATUS[s].bg, { key: s })));
   }
 
+  /** A folder, the way a video library shows one: a framed collage (the long video big on the left, two of its clips
+   * stacked on the right), then a bold title and one quiet line of facts. */
   function FolderCard({ f, open }) {
-    return h("button", { type: "button", onClick: open, className: "ui-card",
-      style: { textAlign: "left", padding: 10, display: "flex", flexDirection: "column", gap: 8, cursor: "pointer", border: "1px solid var(--border, rgba(127,127,127,.25))", background: "var(--card, transparent)", color: "inherit", borderRadius: 14 } },
-      f.thumb ? h(Thumb, { src: f.thumb, ratio: "16 / 9", alt: f.title })
-        : h("div", { style: { aspectRatio: "16 / 9", borderRadius: 10, overflow: "hidden", background: "var(--muted, rgba(127,127,127,.15))", display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 2 } },
-            f.clips.filter((c) => c.thumb).slice(0, 3).map((c) => h("img", { key: c.id, src: c.thumb, alt: "", loading: "lazy", style: { width: "100%", height: "100%", objectFit: "cover", display: "block" } }))),
-      h("div", { style: { fontWeight: 600, fontSize: 14, lineHeight: 1.3 } }, f.title),
-      h("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 12 } },
-        h("span", { style: muted }, `${f.shown.length} clip${f.shown.length === 1 ? "" : "s"}`),
-        f.keyword ? pill(`DM ${f.keyword}`, f.keyword_live ? "#B45309" : "#9CA3AF", { title: f.keyword_live ? "Keyword is live" : "Keyword set, not live" }) : null),
-      h(Counts, { counts: f.shownCounts }));
+    const [hover, setHover] = useState(false);
+    const clipPics = f.clips.filter((c) => c.thumb).slice(0, f.thumb ? 2 : 3).map((c) => c.thumb);
+    const pics = f.thumb ? [f.thumb, ...clipPics] : clipPics;
+    const img = (src, key) => h("img", { key, src, alt: "", loading: "lazy", style: { width: "100%", height: "100%", objectFit: "cover", display: "block", borderRadius: 10, minHeight: 0 } });
+    const blank = (key) => h("div", { key, style: { borderRadius: 10, background: "color-mix(in srgb, currentColor 8%, transparent)" } });
+    // Fixed-shape frame: the long video's 16:9 picture (66% wide, so the frame is 16:5.95) on the left, two clips
+    // stacked on the right; pictures fill their cells, so tall clip frames can't stretch the card.
+    const collage = h("div", { style: { display: "grid", gridTemplateColumns: "66% minmax(0, 1fr)", gridTemplateRows: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8, aspectRatio: "16 / 5.95" } },
+      h("div", { style: { gridRow: "1 / span 2", minHeight: 0, display: "grid" } }, pics[0] ? img(pics[0], "a") : blank("a")),
+      pics[1] ? img(pics[1], "b") : blank("b"), pics[2] ? img(pics[2], "c") : blank("c"));
+    const facts = [`${f.shown.length} clip${f.shown.length === 1 ? "" : "s"}`];
+    return h("button", { type: "button", onClick: open, onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false),
+      style: { all: "unset", boxSizing: "border-box", cursor: "pointer", display: "flex", flexDirection: "column", gap: 12, minWidth: 0, fontFamily: BOARD_FONT } },
+      h("div", { style: { padding: 8, borderRadius: 20, transition: "background .15s, transform .15s", transform: hover ? "translateY(-2px)" : "none",
+        background: hover ? "color-mix(in srgb, currentColor 16%, transparent)" : "color-mix(in srgb, currentColor 9%, transparent)" } }, collage),
+      h("div", { style: { padding: "0 4px", display: "grid", gap: 6 } },
+        h("div", { style: { fontWeight: 700, fontSize: 18, lineHeight: 1.25, letterSpacing: "-0.01em" } }, f.title),
+        h("div", { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 14, color: "var(--text-subtle, #888)" } },
+          h("span", null, facts.join(" · ")),
+          f.keyword ? tag(`DM ${f.keyword}`, f.keyword_live ? "#FF8A00" : null, { title: f.keyword_live ? "Keyword is live" : "Keyword set, not live" }) : null,
+          ORDER.filter((st) => f.shownCounts[st]).map((st) => tag(`${f.shownCounts[st]} ${STATUS[st].label.toLowerCase()}`, TAG[st], { key: st })))));
   }
+
+  /** A row of choices in one tinted bar, the selected one raised (like a library's tabs). */
+  const tabs = (items, value, set) => h("div", { role: "tablist", style: { display: "inline-flex", gap: 2, padding: 3, borderRadius: 12, background: "color-mix(in srgb, currentColor 7%, transparent)", fontFamily: BOARD_FONT } },
+    items.map(([k, l]) => h("button", { key: k, type: "button", role: "tab", "aria-selected": value === k, onClick: () => set(k),
+      style: { border: "none", cursor: "pointer", fontSize: 14, padding: "6px 13px", borderRadius: 9, fontFamily: "inherit",
+        fontWeight: value === k ? 600 : 400,
+        background: value === k ? "var(--surface-panel, var(--background, #fff))" : "transparent",
+        color: value === k ? "var(--text-standard, inherit)" : "var(--text-subtle, #888)",
+        boxShadow: value === k ? "0 1px 3px rgba(0,0,0,.18)" : "none" } }, l)));
 
   function ClipCard({ c, folders, onMove }) {
     const [menu, setMenu] = useState(false);
@@ -331,13 +353,11 @@ export function apply(ctx) {
     });
 
     const cur = open && folders.find((f) => f.id === open);
-    const top = h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 14 } },
-      BRANDS.map(([k, l]) => chip(l, brand === k, () => setBrand(k), "b" + k)),
-      h("span", { style: { width: 10 } }),
-      chip(`All ${totals.draft + totals.scheduled + totals.published}`, status === "all", () => setStatus("all"), "sall"),
-      ORDER.map((s) => chip(`${STATUS[s].label} ${totals[s]}`, status === s, () => setStatus(s), "s" + s)),
+    const top = h("div", { style: { display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 26 } },
+      tabs(BRANDS, brand, setBrand),
+      tabs([["all", `All ${totals.draft + totals.scheduled + totals.published}`], ...ORDER.map((st) => [st, `${STATUS[st].label} ${totals[st]}`])], status, setStatus),
       h("span", { style: { flex: 1 } }),
-      h("input", { value: q, onChange: (e) => setQ(e.target.value), placeholder: "Search clips or videos", "aria-label": "Search", style: { minWidth: 180, padding: "5px 9px", fontSize: 13, borderRadius: 8 } }));
+      h("input", { value: q, onChange: (e) => setQ(e.target.value), placeholder: "Search clips or videos", "aria-label": "Search", style: { minWidth: 220, padding: "8px 12px", fontSize: 14, borderRadius: 10, fontFamily: BOARD_FONT } }));
     const grid = (min) => ({ display: "grid", gridTemplateColumns: `repeat(auto-fill, minmax(${min}px, 1fr))`, gap: 12 });
 
     let main;
@@ -355,15 +375,20 @@ export function apply(ctx) {
         cur.shown.length ? h("div", { style: grid(150) }, cur.shown.map((c) => h(ClipCard, { key: c.id, c, folders: all, onMove })))
           : h("p", { style: muted }, "No clips here match the filters."));
     } else {
-      main = visible.length ? h("div", { style: grid(230) }, visible.map((f) => h(FolderCard, { key: f.id, f, open: () => setOpen(f.id) })))
+      main = visible.length ? h("div", { style: { ...grid(300), columnGap: 28, rowGap: 34 } }, visible.map((f) => h(FolderCard, { key: f.id, f, open: () => setOpen(f.id) })))
         : h("p", { style: muted }, "No clips match the filters.");
     }
-    return h("div", { style: { padding: "var(--space-panel-inset, 20px)", height: "100%", overflow: "auto", boxSizing: "border-box" } },
-      h("div", { style: { display: "flex", alignItems: "baseline", gap: 10, marginBottom: 12 } },
-        cur ? h("button", { type: "button", onClick: () => setOpen(null), style: { border: "none", background: "transparent", cursor: "pointer", fontSize: 14, padding: 0, color: "inherit" } }, "← All videos") : h("h1", { style: { margin: 0, fontSize: 22 } }, "Clips"),
-        feed && feed.at ? h("span", { style: { fontSize: 12, ...muted } }, `updated ${new Date(feed.at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`) : null,
-        err && feed ? h("span", { style: { fontSize: 12, color: "#B91C1C" } }, err) : null),
-      top, main);
+    const updated = feed && feed.at ? `Updated ${new Date(feed.at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "";
+    return h("div", { style: { height: "100%", overflow: "auto", boxSizing: "border-box", fontFamily: BOARD_FONT } },
+     h("div", { style: { maxWidth: 1680, margin: "0 auto", padding: "34px clamp(20px, 3vw, 48px) 48px", boxSizing: "border-box" } },
+      cur ? h("div", { style: { display: "flex", alignItems: "baseline", gap: 12, marginBottom: 16 } },
+          h("button", { type: "button", onClick: () => setOpen(null), style: { border: "none", background: "transparent", cursor: "pointer", fontSize: 15, padding: 0, color: "inherit", fontFamily: "inherit" } }, "← All videos"),
+          h("span", { style: { fontSize: 13, ...muted } }, updated))
+        : h("div", { style: { display: "flex", alignItems: "flex-end", gap: 16, marginBottom: 18, flexWrap: "wrap" } },
+          h("h1", { style: { margin: 0, fontSize: "clamp(34px, 3.2vw, 48px)", fontWeight: 800, letterSpacing: "-0.025em", lineHeight: 1 } }, "Clips"),
+          h("span", { style: { fontSize: 13, paddingBottom: 6, ...muted } }, updated)),
+      err && feed ? h("div", { style: { fontSize: 12, color: "#B91C1C", marginBottom: 8 } }, err) : null,
+      top, main));
   }
 
   ctx.pages.register({ id: "clips", title: "Clips", primary: true, component: Shelf });
