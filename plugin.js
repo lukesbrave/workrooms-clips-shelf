@@ -349,7 +349,7 @@ export function apply(ctx) {
           h("div", { style: { flex: 1, minWidth: 200, display: "flex", flexDirection: "column", gap: 6 } },
             h("h2", { style: { margin: 0, fontSize: 18 } }, cur.title),
             h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontSize: 13 } },
-              cur.url ? h("a", { href: cur.url, target: "_blank", rel: "noreferrer" }, "Watch the long video") : h("span", { style: muted }, cur.kind === "none" ? "These clips aren't matched to a long video yet." : "No long video"),
+              cur.url ? h("a", { href: cur.url, target: "_blank", rel: "noreferrer", style: { textDecoration: "none", color: "inherit" } }, tag("Watch the long video ↗", null, { color: "var(--text-standard, inherit)" })) : h("span", { style: muted }, cur.kind === "none" ? "These clips aren't matched to a long video yet." : "No long video"),
               cur.keyword ? pill(`DM keyword ${cur.keyword}${cur.keyword_live ? " · live" : " · not live"}`, cur.keyword_live ? "#B45309" : "#9CA3AF") : null),
             h(Counts, { counts: cur.shownCounts }))),
         cur.shown.length ? h("div", { style: grid(150) }, cur.shown.map((c) => h(ClipCard, { key: c.id, c, folders: all, onMove })))
