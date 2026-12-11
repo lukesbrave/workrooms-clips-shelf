@@ -280,6 +280,43 @@ export function apply(ctx) {
           ORDER.filter((st) => f.shownCounts[st]).map((st) => tag(`${f.shownCounts[st]} ${STATUS[st].label.toLowerCase()}`, TAG[st], { key: st })))));
   }
 
+  const rowStyle = (hover) => ({ all: "unset", boxSizing: "border-box", cursor: "pointer", display: "flex", alignItems: "center", gap: 16, padding: 8, borderRadius: 14, fontFamily: BOARD_FONT,
+    background: hover ? "color-mix(in srgb, currentColor 9%, transparent)" : "color-mix(in srgb, currentColor 4%, transparent)" });
+  const sub = { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13.5, color: "var(--text-subtle, #888)" };
+  const ago = (iso) => { const t = Date.parse(iso || ""); return t ? new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : ""; };
+
+  /** List view of a folder: long-video picture, title, facts, newest clip date. */
+  function FolderRow({ f, open }) {
+    const [hover, setHover] = useState(false);
+    const pic = f.thumb || (f.clips.find((c) => c.thumb) || {}).thumb;
+    return h("button", { type: "button", onClick: open, onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false), style: rowStyle(hover) },
+      h("div", { style: { flex: "0 0 168px", aspectRatio: "16 / 9", borderRadius: 9, overflow: "hidden", background: "color-mix(in srgb, currentColor 8%, transparent)" } },
+        pic ? h("img", { src: pic, alt: "", loading: "lazy", style: { width: "100%", height: "100%", objectFit: "cover", display: "block" } }) : null),
+      h("div", { style: { flex: 1, minWidth: 0, display: "grid", gap: 6 } },
+        h("div", { style: { fontWeight: 700, fontSize: 16.5, lineHeight: 1.25, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, f.title),
+        h("div", { style: sub },
+          h("span", null, `${f.shown.length} clip${f.shown.length === 1 ? "" : "s"}`),
+          f.keyword ? tag(`DM ${f.keyword}`, f.keyword_live ? "#FF8A00" : null) : null,
+          ORDER.filter((st) => f.shownCounts[st]).map((st) => tag(`${f.shownCounts[st]} ${STATUS[st].label.toLowerCase()}`, TAG[st], { key: st })))),
+      h("div", { style: { flex: "0 0 auto", fontSize: 13, color: "var(--text-subtle, #888)", paddingRight: 8 } }, f.latest ? `Latest ${ago(f.latest)}` : ""));
+  }
+
+  /** List view of a clip: small frame (opens the post), title, status, platforms, date. */
+  function ClipRow({ c }) {
+    const plats = [];
+    for (const p of c.platforms || []) if (!plats.some((x) => x.p === p.p && x.url === p.url)) plats.push(p);
+    return h("div", { style: { ...rowStyle(false), cursor: "default" } },
+      h("div", { style: { flex: "0 0 54px" } }, h(Thumb, { src: c.thumb, ratio: "9 / 16", alt: c.title })),
+      h("div", { style: { flex: 1, minWidth: 0, display: "grid", gap: 6 } },
+        h("div", { style: { fontWeight: 600, fontSize: 15, lineHeight: 1.3 } }, c.title),
+        h("div", { style: sub },
+          tag(STATUS[c.status] ? STATUS[c.status].label : c.status, TAG[c.status]),
+          plats.map((p, i) => p.url
+            ? h("a", { key: i, href: p.url, target: "_blank", rel: "noreferrer", style: { textDecoration: "none", color: "inherit" } }, tag(PLAT[p.p] || p.p, null, { color: "var(--text-standard, inherit)" }))
+            : h("span", { key: i }, tag(PLAT[p.p] || p.p, null, { opacity: 0.6 }))))),
+      h("div", { style: { flex: "0 0 auto", fontSize: 13, color: "var(--text-subtle, #888)", paddingRight: 8 } }, when(c)));
+  }
+
   /** A row of choices in one tinted bar, the selected one raised (like a library's tabs). */
   const tabs = (items, value, set) => h("div", { role: "tablist", style: { display: "inline-flex", gap: 2, padding: 3, borderRadius: 12, background: "color-mix(in srgb, currentColor 7%, transparent)", fontFamily: BOARD_FONT } },
     items.map(([k, l]) => h("button", { key: k, type: "button", role: "tab", "aria-selected": value === k, onClick: () => set(k),
@@ -330,6 +367,22 @@ export function apply(ctx) {
     const [status, setStatus] = useState("all");
     const [q, setQ] = useState("");
     const [open, setOpen] = useState(null);
+    // Zoom and grid/list are kept per device (a big screen wants bigger cards than a laptop).
+    const saved = (k, d) => { try { const v = JSON.parse(localStorage.getItem("bravebrand.clips-shelf." + k)); return v == null ? d : v; } catch { return d; } };
+    const [zoom, setZoomRaw] = useState(() => saved("zoom", 1));
+    const [view, setViewRaw] = useState(() => saved("view", "grid"));
+    const setZoom = (z) => { const v = Math.round(Math.min(2, Math.max(0.6, z)) * 10) / 10; setZoomRaw(v); try { localStorage.setItem("bravebrand.clips-shelf.zoom", JSON.stringify(v)); } catch {} };
+    const setView = (v) => { setViewRaw(v); try { localStorage.setItem("bravebrand.clips-shelf.view", JSON.stringify(v)); } catch {} };
+    const zoomRef = useRef(zoom); zoomRef.current = zoom;
+    const pageRef = useRef(null);
+    // Pinch or ⌘-scroll over the page zooms it, like the Workshop board.
+    useEffect(() => {
+      const el = pageRef.current;
+      if (!el) return undefined;
+      const onWheel = (e) => { if (!(e.metaKey || e.ctrlKey)) return; e.preventDefault(); setZoom(zoomRef.current * (e.deltaY < 0 ? 1.06 : 1 / 1.06)); };
+      el.addEventListener("wheel", onWheel, { passive: false });
+      return () => el.removeEventListener("wheel", onWheel);
+    }, []);
     const all = useMemo(() => shelf(feed, moves), [feed, moves]);
     const ql = q.trim().toLowerCase();
     const folders = useMemo(() => all.map((f) => {
@@ -352,12 +405,18 @@ export function apply(ctx) {
       return { v: 1, moves: { ...m.moves, [c.id]: { folder: to, t } }, folders: m.folders };
     });
 
+    const zbtn = { border: "none", background: "transparent", color: "var(--text-standard, inherit)", width: 30, height: 30, borderRadius: 9, cursor: "pointer", fontSize: 17, fontFamily: BOARD_FONT };
     const cur = open && folders.find((f) => f.id === open);
     const top = h("div", { style: { display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 26 } },
       tabs(BRANDS, brand, setBrand),
       tabs([["all", `All ${totals.draft + totals.scheduled + totals.published}`], ...ORDER.map((st) => [st, `${STATUS[st].label} ${totals[st]}`])], status, setStatus),
       h("span", { style: { flex: 1 } }),
-      h("input", { value: q, onChange: (e) => setQ(e.target.value), placeholder: "Search clips or videos", "aria-label": "Search", style: { minWidth: 220, padding: "8px 12px", fontSize: 14, borderRadius: 10, fontFamily: BOARD_FONT } }));
+      h("input", { value: q, onChange: (e) => setQ(e.target.value), placeholder: "Search clips or videos", "aria-label": "Search", style: { minWidth: 220, padding: "8px 12px", fontSize: 14, borderRadius: 10, fontFamily: BOARD_FONT } }),
+      tabs([["grid", "▦ Grid"], ["list", "☰ List"]], view, setView),
+      h("div", { style: { display: "inline-flex", alignItems: "center", gap: 2, padding: 3, borderRadius: 12, background: "color-mix(in srgb, currentColor 7%, transparent)" } },
+        h("button", { type: "button", onClick: () => setZoom(zoom - 0.1), title: "Smaller", "aria-label": "Zoom out", style: zbtn }, "−"),
+        h("button", { type: "button", onClick: () => setZoom(1), title: "Reset zoom", style: { ...zbtn, width: "auto", padding: "0 6px", fontSize: 12.5, color: "var(--text-subtle, #888)" } }, `${Math.round(zoom * 100)}%`),
+        h("button", { type: "button", onClick: () => setZoom(zoom + 0.1), title: "Bigger", "aria-label": "Zoom in", style: zbtn }, "+")));
     const grid = (min) => ({ display: "grid", gridTemplateColumns: `repeat(auto-fill, minmax(${min}px, 1fr))`, gap: 12 });
 
     let main;
@@ -372,15 +431,19 @@ export function apply(ctx) {
               cur.url ? h("a", { href: cur.url, target: "_blank", rel: "noreferrer", style: { textDecoration: "none", color: "inherit" } }, tag("Watch the long video ↗", null, { color: "var(--text-standard, inherit)" })) : h("span", { style: muted }, cur.kind === "none" ? "These clips aren't matched to a long video yet." : "No long video"),
               cur.keyword ? pill(`DM keyword ${cur.keyword}${cur.keyword_live ? " · live" : " · not live"}`, cur.keyword_live ? "#B45309" : "#9CA3AF") : null),
             h(Counts, { counts: cur.shownCounts }))),
-        cur.shown.length ? h("div", { style: grid(150) }, cur.shown.map((c) => h(ClipCard, { key: c.id, c, folders: all, onMove })))
+        cur.shown.length ? (view === "list"
+            ? h("div", { style: { display: "grid", gap: 8 } }, cur.shown.map((c) => h(ClipRow, { key: c.id, c })))
+            : h("div", { style: grid(150) }, cur.shown.map((c) => h(ClipCard, { key: c.id, c, folders: all, onMove }))))
           : h("p", { style: muted }, "No clips here match the filters."));
     } else {
-      main = visible.length ? h("div", { style: { ...grid(300), columnGap: 28, rowGap: 34 } }, visible.map((f) => h(FolderCard, { key: f.id, f, open: () => setOpen(f.id) })))
+      main = visible.length ? (view === "list"
+          ? h("div", { style: { display: "grid", gap: 6 } }, visible.map((f) => h(FolderRow, { key: f.id, f, open: () => setOpen(f.id) })))
+          : h("div", { style: { ...grid(300), columnGap: 28, rowGap: 34 } }, visible.map((f) => h(FolderCard, { key: f.id, f, open: () => setOpen(f.id) }))))
         : h("p", { style: muted }, "No clips match the filters.");
     }
     const updated = feed && feed.at ? `Updated ${new Date(feed.at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "";
-    return h("div", { style: { height: "100%", overflow: "auto", boxSizing: "border-box", fontFamily: BOARD_FONT } },
-     h("div", { style: { maxWidth: 1680, margin: "0 auto", padding: "34px clamp(20px, 3vw, 48px) 48px", boxSizing: "border-box" } },
+    return h("div", { ref: pageRef, style: { height: "100%", overflow: "auto", boxSizing: "border-box", fontFamily: BOARD_FONT } },
+     h("div", { style: { zoom, padding: "14px clamp(16px, 2.4vw, 40px) 48px", boxSizing: "border-box" } },
       cur ? h("div", { style: { display: "flex", alignItems: "baseline", gap: 12, marginBottom: 16 } },
           h("button", { type: "button", onClick: () => setOpen(null), style: { border: "none", background: "transparent", cursor: "pointer", fontSize: 15, padding: 0, color: "inherit", fontFamily: "inherit" } }, "← All videos"),
           h("span", { style: { fontSize: 13, ...muted } }, updated))
@@ -391,5 +454,5 @@ export function apply(ctx) {
       top, main));
   }
 
-  ctx.pages.register({ id: "clips", title: "Clips", primary: true, component: Shelf });
+  ctx.pages.register({ id: "clips", title: "Clips", primary: true, layout: "workspace", component: Shelf });
 }
